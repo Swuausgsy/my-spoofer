@@ -6,23 +6,33 @@ jobs:
     steps:
     - name: Clone KDU Source
       run: git clone https://github.com/hfiref0x/KDU.git
-      
+
     - name: Setup MSVC
       uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
-        
+
     - name: Patch and Compile KDU
       shell: powershell
       run: |
         cd KDU
-        # Принудительно меняем v145 на v143 во всех файлах проекта
-        Get-ChildItem -Recurse -Filter *.vcxproj | ForEach-Object {
-            (Get-Content $_.FullName) -replace '<PlatformToolset>v145</PlatformToolset>', '<PlatformToolset>v143</PlatformToolset>' | Set-Content $_.FullName
-        }
-        $sln = (Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1).FullName
-        msbuild $sln /p:Configuration=Release /p:Platform=x64
         
+        # 1. Агрессивно чистим проект от любой старой версии тулсета
+        Get-ChildItem -Recurse -Include *.vcxproj, *.props | ForEach-Object {
+            $content = Get-Content $_.FullName -Raw
+            $content = $content -replace '<PlatformToolset>v14[0-9]</PlatformToolset>', '<PlatformToolset>v143</PlatformToolset>'
+            $content = $content -replace '<PlatformToolset>v145</PlatformToolset>', '<PlatformToolset>v143</PlatformToolset>'
+            Set-Content -Path $_.FullName -Value $content -NoNewline
+        }
+        
+        $sln = (Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1).FullName
+        
+        # 2. Принудительно обновляем проект до VS2022 (Retarget)
+        msbuild $sln -t:Retarget -p:Platform=x64
+        
+        # 3. Собираем
+        msbuild $sln /p:Configuration=Release /p:Platform=x64
+
     - name: Upload KDU
       uses: actions/upload-artifact@v4
       with:
