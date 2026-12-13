@@ -6,17 +6,23 @@ jobs:
     steps:
     - name: Clone KDU Source
       run: git clone https://github.com/hfiref0x/KDU.git
+      
     - name: Setup MSVC
       uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
-    - name: Compile KDU
+        
+    - name: Patch and Compile KDU
       shell: powershell
       run: |
         cd KDU
+        # Принудительно меняем v145 на v143 во всех файлах проекта
+        Get-ChildItem -Recurse -Filter *.vcxproj | ForEach-Object {
+            (Get-Content $_.FullName) -replace '<PlatformToolset>v145</PlatformToolset>', '<PlatformToolset>v143</PlatformToolset>' | Set-Content $_.FullName
+        }
         $sln = (Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1).FullName
-        Write-Host "Found solution: $sln"
-        msbuild $sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+        msbuild $sln /p:Configuration=Release /p:Platform=x64
+        
     - name: Upload KDU
       uses: actions/upload-artifact@v4
       with:
