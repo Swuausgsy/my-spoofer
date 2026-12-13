@@ -1,38 +1,42 @@
-name: Build KDU
+name: Build KDMapper
 on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: windows-2022
     steps:
-    - name: Clone KDU Source
-      run: git clone https://github.com/hfiref0x/KDU.git
-
+    - name: Clone KDMapper
+      run: git clone https://github.com/TheCruZ/kdmapper.git
+      
     - name: Setup MSVC
       uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
-
-    - name: Patch and Compile KDU
+        
+    - name: Patch and Compile
       shell: powershell
       run: |
-        cd KDU
-        
-        # 1. Агрессивно чистим проект от любой версии тулсета через регулярку
+        cd kdmapper
+        # Меняем версию тулсета
         Get-ChildItem -Recurse -Include *.vcxproj, *.props | ForEach-Object {
             $content = [IO.File]::ReadAllText($_.FullName)
-            # Заменяем любую версию внутри тегов на v143, игнорируя пробелы
             $content = [regex]::Replace($content, '(?<=<PlatformToolset>).*?(?=</PlatformToolset>)', 'v143')
             [IO.File]::WriteAllText($_.FullName, $content)
         }
         
-        $sln = (Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1).FullName
+        # Собираем конкретно проект kdmapper
+        $proj = (Get-ChildItem -Recurse -Filter kdmapper.vcxproj | Select-Object -First 1).FullName
+        Write-Host "Building project: $proj"
+        msbuild $proj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
         
-        # 2. Принудительно обновляем проект до VS2022 (Retarget) и собираем с флагом v143
-        msbuild $sln -t:Retarget -p:Platform=x64 -p:PlatformToolset=v143
-        msbuild $sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
-
-    - name: Upload KDU
+        # Ищем exe и копируем его в корень репозитория, чтобы артефакт его нашел
+        $exe = (Get-ChildItem -Recurse -Filter kdmapper.exe | Select-Object -First 1).FullName
+        if ($exe) { 
+            Copy-Item $exe -Destination "..\kdmapper.exe" 
+            Write-Host "Copied $exe to root"
+        }
+        
+    - name: Upload KDMapper
       uses: actions/upload-artifact@v4
       with:
-        name: kdu-exe
-        path: "**/kdu.exe"
+        name: kdmapper-exe
+        path: kdmapper.exe
