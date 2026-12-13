@@ -6,19 +6,29 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Install WDK
-      run: |
-        curl -L -o wdksetup.exe https://go.microsoft.com/fwlink/?linkid=2272610
-        Start-Process -FilePath ".\wdksetup.exe" -ArgumentList "/quiet /norestart /features OptionId.WindowsDriverKitComplete" -Wait
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
 
     - name: Compile Driver
-      shell: cmd
+      shell: powershell
       run: |
-        call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-        for /f "delims=" %%i in ('dir /b /ad-h /on "C:\Program Files (x86)\Windows Kits\10\Include" ^| findstr /r "^10\."') do set WDK_VER=%%i
-        echo Using WDK version: %WDK_VER%
-        set INCLUDE=C:\Program Files (x86)\Windows Kits\10\Include\%WDK_VER%\km;C:\Program Files (x86)\Windows Kits\10\Include\%WDK_VER%\shared;%INCLUDE%
-        set LIB=C:\Program Files (x86)\Windows Kits\10\Lib\%WDK_VER%\km\x64;%LIB%
+        # Автоматически ищем установленный WDK
+        $wdkRoot = "C:\Program Files (x86)\Windows Kits\10"
+        if (-not (Test-Path $wdkRoot)) {
+            $wdkRoot = "C:\Program Files\Windows Kits\10"
+        }
+        
+        # Находим самую свежую версию
+        $wdkVersion = (Get-ChildItem "$wdkRoot\Include\" -Directory | Where-Object { $_.Name -match '^10\.' } | Sort-Object Name -Descending | Select-Object -First 1).Name
+        Write-Host "Используем WDK: $wdkVersion"
+        
+        # Подкидываем пути к драйверным библиотекам
+        $env:INCLUDE = "$wdkRoot\Include\$wdkVersion\km;$wdkRoot\Include\$wdkVersion\shared;" + $env:INCLUDE
+        $env:LIB = "$wdkRoot\Lib\$wdkVersion\km\x64;" + $env:LIB
+        
+        # Компиляция
         cl /c /kernel /GS- /D_AMD64_ hwid.c
         link /DRIVER /ENTRY:DriverEntry /SUBSYSTEM:NATIVE /OUT:hwid.sys hwid.obj ntoskrnl.lib hal.lib
 
