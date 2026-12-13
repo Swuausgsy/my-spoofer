@@ -5,17 +5,27 @@ jobs:
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v4
+    
+    - name: Install WDK via Chocolatey
+      run: choco install windowsdriverkit10 -y --no-progress
+
     - name: Setup MSVC
       uses: ilammy/msvc-dev-cmd@v1
+
     - name: Compile Kernel Driver
       run: |
-        # Автоматически ищем папку с уже установленным WDK
-        $wdkVersion = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include\" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
-        Write-Host "Найден WDK: $wdkVersion"
+        # Ищем, куда установился WDK
+        $wdkRoot = "C:\Program Files (x86)\Windows Kits\10"
+        if (-not (Test-Path $wdkRoot)) {
+            $wdkRoot = "C:\Program Files\Windows Kits\10"
+        }
+        
+        $wdkVersion = (Get-ChildItem "$wdkRoot\Include\" -Directory | Where-Object { $_.Name -like "10.*" } | Sort-Object Name -Descending | Select-Object -First 1).Name
+        Write-Host "Используем версию WDK: $wdkVersion"
         
         # Добавляем пути к драйверным библиотекам
-        $env:INCLUDE = "C:\Program Files (x86)\Windows Kits\10\Include\$wdkVersion\km;C:\Program Files (x86)\Windows Kits\10\Include\$wdkVersion\shared;" + $env:INCLUDE
-        $env:LIB = "C:\Program Files (x86)\Windows Kits\10\Lib\$wdkVersion\km\x64;" + $env:LIB
+        $env:INCLUDE = "$wdkRoot\Include\$wdkVersion\km;$wdkRoot\Include\$wdkVersion\shared;" + $env:INCLUDE
+        $env:LIB = "$wdkRoot\Lib\$wdkVersion\km\x64;" + $env:LIB
         
         # Компилируем
         cl /c /kernel /GS- /D_AMD64_ hwid.c
