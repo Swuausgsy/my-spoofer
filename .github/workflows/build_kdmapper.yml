@@ -1,0 +1,33 @@
+name: Build KDMapper
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+    - name: Clone KDMapper
+      run: git clone https://github.com/TheCruZ/kdmapper.git
+      
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
+        
+    - name: Patch and Compile
+      shell: powershell
+      run: |
+        cd kdmapper
+        # Защита от старых тулсетов
+        Get-ChildItem -Recurse -Include *.vcxproj, *.props | ForEach-Object {
+            $content = [IO.File]::ReadAllText($_.FullName)
+            $content = [regex]::Replace($content, '(?<=<PlatformToolset>).*?(?=</PlatformToolset>)', 'v143')
+            [IO.File]::WriteAllText($_.FullName, $content)
+        }
+        $sln = (Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1).FullName
+        msbuild $sln -t:Retarget -p:Platform=x64 -p:PlatformToolset=v143
+        msbuild $sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+        
+    - name: Upload KDMapper
+      uses: actions/upload-artifact@v4
+      with:
+        name: kdmapper-exe
+        path: "**/kdmapper.exe"
