@@ -1,0 +1,28 @@
+name: Build Driver
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup MSBuild
+      uses: microsoft/setup-msbuild@v2
+    - name: Download WDK
+      run: |
+        curl -L -o wdksetup.exe https://go.microsoft.com/fwlink/?linkid=2272610
+        .\wdksetup.exe /q /norestart
+    - name: Compile hwid.sys
+      run: |
+        mkdir build
+        cd build
+        # Ищем компилятор cl.exe в системе
+        $cl = (Get-ChildItem -Path "C:\Program Files\Microsoft Visual Studio" -Filter cl.exe -Recurse | Select-Object -First 1).FullName
+        $cl_dir = Split-Path $cl
+        $env:Path = "$cl_dir;" + $env:Path
+        cl /c /kernel /GS- /D_AMD64_ ..\hwid.c
+        link /DRIVER /ENTRY:DriverEntry /SUBSYSTEM:NATIVE /OUT:hwid.sys hwid.obj ntoskrnl.lib hal.lib
+    - name: Upload Driver
+      uses: actions/upload-artifact@v4
+      with:
+        name: hwid-sys
+        path: build/hwid.sys
