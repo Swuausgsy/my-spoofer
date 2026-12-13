@@ -6,12 +6,12 @@ jobs:
     steps:
     - name: Clone KDMapper
       run: git clone https://github.com/TheCruZ/kdmapper.git
-      
+
     - name: Setup MSVC
       uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
-        
+
     - name: Patch and Compile
       shell: powershell
       run: |
@@ -23,20 +23,19 @@ jobs:
             [IO.File]::WriteAllText($_.FullName, $content)
         }
         
-        # Собираем конкретно проект kdmapper
-        $proj = (Get-ChildItem -Recurse -Filter kdmapper.vcxproj | Select-Object -First 1).FullName
-        Write-Host "Building project: $proj"
-        msbuild $proj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+        # Ищем файл решения и собираем
+        $sln = (Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1).FullName
+        msbuild $sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
         
-        # Ищем exe и копируем его в корень репозитория, чтобы артефакт его нашел
-        $exe = (Get-ChildItem -Recurse -Filter kdmapper.exe | Select-Object -First 1).FullName
-        if ($exe) { 
-            Copy-Item $exe -Destination "..\kdmapper.exe" 
-            Write-Host "Copied $exe to root"
+        # Ищем ЛЮБОЙ exe файл, который собрался, и копируем его в корень
+        $exes = Get-ChildItem -Recurse -Filter *.exe
+        foreach ($exe in $exes) {
+            Write-Host "Found: $($exe.FullName)"
+            Copy-Item $exe.FullName -Destination "..\"
         }
-        
+
     - name: Upload KDMapper
       uses: actions/upload-artifact@v4
       with:
-        name: kdmapper-exe
-        path: kdmapper.exe
+        name: kdmapper-built
+        path: "*.exe"
