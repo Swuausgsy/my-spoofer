@@ -1,20 +1,30 @@
 #include <ntddk.h>
 #include <ntddstor.h>
-#include <intrin.h>
+
+// Объявляем встроенные функции процессора (вместо intrin.h, чтобы не было конфликтов)
+unsigned __int64 __readcr0(void);
+void __writecr0(unsigned __int64);
 
 static PDEVICE_OBJECT g_devObj = NULL;
 
-static void RandBuf(BYTE* out, SIZE_T len) {
+// Свой генератор случайных чисел, чтобы не было ошибок линковки в ядре
+static ULONG g_randSeed = 0;
+static void InitRand() {
     LARGE_INTEGER t; KeQuerySystemTime(&t);
-    srand((unsigned)(t.QuadPart ^ __rdtsc() ^ (ULONG_PTR)out));
-    for (SIZE_T i = 0; i < len; i++) out[i] = (BYTE)(rand() & 0xFF);
+    g_randSeed = (ULONG)(t.QuadPart ^ (ULONG_PTR)&t);
+}
+static ULONG MyRand() {
+    g_randSeed = g_randSeed * 1103515245 + 12345;
+    return (g_randSeed / 65536) % 32768;
 }
 
-static void RandHexStr(char* out, SIZE_T len) {
-    LARGE_INTEGER t; KeQuerySystemTime(&t);
-    srand((unsigned)(t.QuadPart ^ __rdtsc()));
+static void RandBuf(PUCHAR out, ULONG len) {
+    for (ULONG i = 0; i < len; i++) out[i] = (UCHAR)(MyRand() & 0xFF);
+}
+
+static void RandHexStr(char* out, ULONG len) {
     const char* hx = "0123456789ABCDEF";
-    for (SIZE_T i = 0; i < len; i++) out[i] = hx[rand() % 16];
+    for (ULONG i = 0; i < len; i++) out[i] = hx[MyRand() % 16];
     out[len] = 0;
 }
 
@@ -66,7 +76,8 @@ static NTSTATUS HookDiskDispatch(PDEVICE_OBJECT devObj, PIRP irp) {
         stack->Parameters.DeviceIoControl.IoControlCode == IOCTL_STORAGE_QUERY_PROPERTY) {
         if (NT_SUCCESS(st) && irp->AssociatedIrp.SystemBuffer) {
             PSTORAGE_DEVICE_DESCRIPTOR d = (PSTORAGE_DEVICE_DESCRIPTOR)irp->AssociatedIrp.SystemBuffer;
-            if (d->SerialNumberOffset && d->SerialNumberOffset < stack->Parameters.DeviceIoControl.OutputBufferLength) {
+            // Проверка на безопасность, чтобы не переполнить буфер
+            if (d->SerialNumberOffset && (d->SerialNumberOffset + 20) <= stack->Parameters.DeviceIoControl.OutputBufferLength) {
                 PUCHAR sn = (PUCHAR)d + d->SerialNumberOffset;
                 char rnd[24];
                 RandHexStr(rnd, 20);
@@ -91,7 +102,7 @@ static void HookDisk() {
     if (!g_diskDrvObj) return;
 
     OrigDiskDispatch = g_diskDrvObj->MajorFunction[IRP_MJ_DEVICE_CONTROL];
-    ULONG cr0 = __readcr0();
+    unsigned __int64 cr0 = __readcr0();
     __writecr0(cr0 & ~0x10000);
     g_diskDrvObj->MajorFunction[IRP_MJ_DEVICE_CONTROL] = HookDiskDispatch;
     __writecr0(cr0);
@@ -121,6 +132,8 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT d, PIRP irp) {
 }
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg) {
+    InitRand(); // Инициализация рандома
+    
     UNICODE_STRING devName, symName;
     RtlInitUnicodeString(&devName, L"\\Device\\HwidSpoof");
     RtlInitUnicodeString(&symName, L"\\DosDevices\\HwidSpoof");
