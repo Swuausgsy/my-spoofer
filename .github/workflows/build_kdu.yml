@@ -1,0 +1,24 @@
+name: Build KDU
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+    - name: Clone KDU Source
+      run: git clone https://github.com/hfiref0x/KDU.git
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
+    - name: Compile KDU
+      shell: powershell
+      run: |
+        cd KDU
+        $sln = (Get-ChildItem -Recurse -Filter *.sln | Select-Object -First 1).FullName
+        Write-Host "Found solution: $sln"
+        msbuild $sln /p:Configuration=Release /p:Platform=x64
+    - name: Upload KDU
+      uses: actions/upload-artifact@v4
+      with:
+        name: kdu-exe
+        path: KDU/**/kdu.exe
