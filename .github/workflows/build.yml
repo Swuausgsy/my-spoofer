@@ -2,34 +2,28 @@ name: Build Driver
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
     - uses: actions/checkout@v4
-    
-    - name: Install WDK via Chocolatey
-      run: choco install windowsdriverkit10 -y --no-progress
 
-    - name: Setup MSVC
-      uses: ilammy/msvc-dev-cmd@v1
+    - name: Add MSBuild to PATH
+      uses: microsoft/setup-msbuild@v2
 
-    - name: Compile Kernel Driver
+    - name: Download and Install WDK
       run: |
-        # Ищем, куда установился WDK
-        $wdkRoot = "C:\Program Files (x86)\Windows Kits\10"
-        if (-not (Test-Path $wdkRoot)) {
-            $wdkRoot = "C:\Program Files\Windows Kits\10"
-        }
-        
-        $wdkVersion = (Get-ChildItem "$wdkRoot\Include\" -Directory | Where-Object { $_.Name -like "10.*" } | Sort-Object Name -Descending | Select-Object -First 1).Name
-        Write-Host "Используем версию WDK: $wdkVersion"
-        
-        # Добавляем пути к драйверным библиотекам
-        $env:INCLUDE = "$wdkRoot\Include\$wdkVersion\km;$wdkRoot\Include\$wdkVersion\shared;" + $env:INCLUDE
-        $env:LIB = "$wdkRoot\Lib\$wdkVersion\km\x64;" + $env:LIB
-        
-        # Компилируем
+        Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2272610" -OutFile "wdksetup.exe"
+        Start-Process -FilePath ".\wdksetup.exe" -ArgumentList "/q /norestart /features OptionId.WindowsDriverKitComplete" -Wait
+
+    - name: Compile Driver
+      shell: cmd
+      run: |
+        call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+        set WDK_VER=10.0.22621.0
+        set INCLUDE=C:\Program Files (x86)\Windows Kits\10\Include\%WDK_VER%\km;C:\Program Files (x86)\Windows Kits\10\Include\%WDK_VER%\shared;%INCLUDE%
+        set LIB=C:\Program Files (x86)\Windows Kits\10\Lib\%WDK_VER%\km\x64;%LIB%
         cl /c /kernel /GS- /D_AMD64_ hwid.c
         link /DRIVER /ENTRY:DriverEntry /SUBSYSTEM:NATIVE /OUT:hwid.sys hwid.obj ntoskrnl.lib hal.lib
+
     - name: Upload Driver
       uses: actions/upload-artifact@v4
       with:
