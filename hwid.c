@@ -1,34 +1,20 @@
 #include <ntddk.h>
 #include <ntddstor.h>
-#include <ntstrsafe.h>
 #include <intrin.h>
-
-// Объявляем функции, которые компилятор не видит по умолчанию
-extern POBJECT_TYPE* IoDriverObjectType;
-NTSTATUS ObReferenceObjectByName(
-    PUNICODE_STRING ObjectName,
-    ULONG Attributes,
-    PACCESS_STATE AccessState,
-    ACCESS_MASK DesiredAccess,
-    POBJECT_TYPE ObjectType,
-    KPROCESSOR_MODE AccessMode,
-    PVOID ParseContext,
-    PVOID* Object
-);
 
 static PDEVICE_OBJECT g_devObj = NULL;
 
-static void RandBuf(BYTE* out, size_t len) {
+static void RandBuf(BYTE* out, SIZE_T len) {
     LARGE_INTEGER t; KeQuerySystemTime(&t);
     srand((unsigned)(t.QuadPart ^ __rdtsc() ^ (ULONG_PTR)out));
-    for (size_t i = 0; i < len; i++) out[i] = (BYTE)(rand() & 0xFF);
+    for (SIZE_T i = 0; i < len; i++) out[i] = (BYTE)(rand() & 0xFF);
 }
 
-static void RandHexStr(char* out, size_t len) {
+static void RandHexStr(char* out, SIZE_T len) {
     LARGE_INTEGER t; KeQuerySystemTime(&t);
     srand((unsigned)(t.QuadPart ^ __rdtsc()));
     const char* hx = "0123456789ABCDEF";
-    for (size_t i = 0; i < len; i++) out[i] = hx[rand() % 16];
+    for (SIZE_T i = 0; i < len; i++) out[i] = hx[rand() % 16];
     out[len] = 0;
 }
 
@@ -77,7 +63,7 @@ static NTSTATUS HookDiskDispatch(PDEVICE_OBJECT devObj, PIRP irp) {
     NTSTATUS st = OrigDiskDispatch(devObj, irp);
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(irp);
     if (stack->MajorFunction == IRP_MJ_DEVICE_CONTROL &&
-        stack->Parameters.DeviceIoControl.IoControlCode == 0x2D1400) {
+        stack->Parameters.DeviceIoControl.IoControlCode == IOCTL_STORAGE_QUERY_PROPERTY) {
         if (NT_SUCCESS(st) && irp->AssociatedIrp.SystemBuffer) {
             PSTORAGE_DEVICE_DESCRIPTOR d = (PSTORAGE_DEVICE_DESCRIPTOR)irp->AssociatedIrp.SystemBuffer;
             if (d->SerialNumberOffset && d->SerialNumberOffset < stack->Parameters.DeviceIoControl.OutputBufferLength) {
@@ -92,10 +78,18 @@ static NTSTATUS HookDiskDispatch(PDEVICE_OBJECT devObj, PIRP irp) {
 }
 
 static void HookDisk() {
-    UNICODE_STRING name;
-    RtlInitUnicodeString(&name, L"\\Driver\\disk");
-    if (!NT_SUCCESS(ObReferenceObjectByName(&name, OBJ_CASE_INSENSITIVE, NULL, 0,
-        *IoDriverObjectType, KernelMode, NULL, (PVOID*)&g_diskDrvObj))) return;
+    UNICODE_STRING devName;
+    RtlInitUnicodeString(&devName, L"\\Device\\Harddisk0\\DR0");
+    PFILE_OBJECT fileObj = NULL;
+    PDEVICE_OBJECT devObj = NULL;
+    
+    if (NT_SUCCESS(IoGetDeviceObjectPointer(&devName, FILE_READ_DATA, &fileObj, &devObj))) {
+        g_diskDrvObj = devObj->DriverObject;
+        ObDereferenceObject(fileObj);
+    }
+    
+    if (!g_diskDrvObj) return;
+
     OrigDiskDispatch = g_diskDrvObj->MajorFunction[IRP_MJ_DEVICE_CONTROL];
     ULONG cr0 = __readcr0();
     __writecr0(cr0 & ~0x10000);
@@ -130,14 +124,19 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg) {
     UNICODE_STRING devName, symName;
     RtlInitUnicodeString(&devName, L"\\Device\\HwidSpoof");
     RtlInitUnicodeString(&symName, L"\\DosDevices\\HwidSpoof");
+    
     NTSTATUS st = IoCreateDevice(drv, 0, &devName, FILE_DEVICE_UNKNOWN, 0, FALSE, &g_devObj);
     if (!NT_SUCCESS(st)) return st;
+    
     IoCreateSymbolicLink(&symName, &devName);
+    
     drv->MajorFunction[IRP_MJ_CREATE] = DispatchCreate;
     drv->MajorFunction[IRP_MJ_CLOSE]  = DispatchCreate;
     drv->MajorFunction[IRP_MJ_DEVICE_CONTROL] = DispatchIoctl;
     drv->DriverUnload = NULL;
+    
     HookDisk();
     PatchSmbiosPhysical();
+    
     return STATUS_SUCCESS;
 }
