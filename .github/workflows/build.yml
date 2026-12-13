@@ -1,0 +1,34 @@
+name: Build Driver
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install WDK
+      run: |
+        Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2272610" -OutFile "wdksetup.exe"
+        Start-Process -FilePath ".\wdksetup.exe" -ArgumentList "/quiet /norestart /features OptionId.WindowsDriverKitComplete" -Wait
+
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+
+    - name: Compile Driver
+      run: |
+        $wdkRoot = "C:\Program Files (x86)\Windows Kits\10"
+        $wdkVersion = (Get-ChildItem "$wdkRoot\Include\" -Directory | Where-Object { $_.Name -match '^10\.' } | Sort-Object Name -Descending | Select-Object -First 1).Name
+        Write-Host "Используем WDK версию: $wdkVersion"
+        
+        # Подкидываем пути к драйверным библиотекам
+        $env:INCLUDE = "$wdkRoot\Include\$wdkVersion\km;$wdkRoot\Include\$wdkVersion\shared;" + $env:INCLUDE
+        $env:LIB = "$wdkRoot\Lib\$wdkVersion\km\x64;" + $env:LIB
+        
+        # Компиляция
+        cl /c /kernel /GS- /D_AMD64_ hwid.c
+        link /DRIVER /ENTRY:DriverEntry /SUBSYSTEM:NATIVE /OUT:hwid.sys hwid.obj ntoskrnl.lib hal.lib
+    - name: Upload Driver
+      uses: actions/upload-artifact@v4
+      with:
+        name: hwid-sys
+        path: hwid.sys
