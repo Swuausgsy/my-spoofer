@@ -1,6 +1,20 @@
 #include <ntddk.h>
+#include <ntddstor.h>
 #include <ntstrsafe.h>
 #include <intrin.h>
+
+// Объявляем функции, которые компилятор не видит по умолчанию
+extern POBJECT_TYPE* IoDriverObjectType;
+NTSTATUS ObReferenceObjectByName(
+    PUNICODE_STRING ObjectName,
+    ULONG Attributes,
+    PACCESS_STATE AccessState,
+    ACCESS_MASK DesiredAccess,
+    POBJECT_TYPE ObjectType,
+    KPROCESSOR_MODE AccessMode,
+    PVOID ParseContext,
+    PVOID* Object
+);
 
 static PDEVICE_OBJECT g_devObj = NULL;
 
