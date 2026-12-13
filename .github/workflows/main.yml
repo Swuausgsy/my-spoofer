@@ -1,0 +1,24 @@
+name: Build Driver
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install WDK
+      run: |
+        Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2272610" -OutFile "wdksetup.exe"
+        Start-Process -FilePath ".\wdksetup.exe" -ArgumentList "/q /norestart" -Wait
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+    - name: Compile hwid.sys
+      run: |
+        mkdir build
+        cd build
+        cl /c /kernel /GS- /D_AMD64_ ..\hwid.c
+        link /DRIVER /ENTRY:DriverEntry /SUBSYSTEM:NATIVE /OUT:hwid.sys hwid.obj ntoskrnl.lib hal.lib
+    - name: Upload Driver
+      uses: actions/upload-artifact@v4
+      with:
+        name: hwid-sys
+        path: build/hwid.sys
